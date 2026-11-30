@@ -50,7 +50,7 @@ class MessageManager:
             "bang_not_armed": "{nick} > You are not armed.",
             "reload_success": "{nick} > *click* Reloaded! [Ammo: {ammo}/{max_ammo}] [Chargers: {chargers}]",
             "reload_already_loaded": "{nick} > Your gun is already loaded!",
-            "reload_no_chargers": "{nick} > You're out of chargers!",
+            "reload_no_chargers": "{nick} > You have no spare magazines. Use {prefix}shop to buy one.",
             "reload_not_armed": "{nick} > You are not armed.",
             "shop_display": "DuckHunt Shop: {items} | You have {xp} XP",
             "shop_item_format": "({id}) {name} - {price} XP",

@@ -1,0 +1,1 @@
+"""DuckHunt IRC bot package."""

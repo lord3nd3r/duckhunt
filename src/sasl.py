@@ -4,8 +4,7 @@ SASL authentication module for IRC connections.
 
 import asyncio
 import base64
-
-from .logging_utils import setup_logger
+import logging
 
 NULL_BYTE = "\x00"
 ENCODING = "UTF-8"
@@ -19,7 +18,8 @@ class SASLHandler:
 
     def __init__(self, bot, config):
         self.bot = bot
-        self.logger = setup_logger("SASL")
+        # Child of the bot logger so both share one rotating file handler.
+        self.logger = logging.getLogger("DuckHuntBot.SASL")
         # Use bot's get_config method for nested config access
         self.enabled = bot.get_config("sasl.enabled", False)
         self.username = bot.get_config(

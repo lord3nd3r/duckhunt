@@ -19,14 +19,14 @@ DuckHunt is an asyncio-based IRC bot that runs a classic "duck hunting" mini-gam
 - **Achievement System** - Earn badges for milestones (e.g., First Blood, Sharpshooter, Golden Slayer)
 - **Duck Types & Flocks** - Normal, Golden, Fast, Ninja, and flock events
 - **Shop system** - Buy items, use them, or gift them to others
-- **Leveling system** - Gain XP and level up. Higher levels are harder: the accuracy bonus falls, you carry fewer magazines, and base jam rises from 0% to 8%. Spawn timing does not change with level
+- **Leveling system** - Gain XP and level up. Higher levels are harder: the accuracy bonus falls, you carry fewer magazines, base jam rises from 0% to 8%, and ducks spawn more slowly (the highest level's speed modifier is 0.4, so waits are 2.5× the rolled interval)
 - **JSON persistence** - Actions schedule a save. The newest snapshot is written in the background; a crash before that write finishes can drop it
 
 ## Quick Start
 
 ### Requirements
 
-- Python 3.9+ (`pyproject.toml` requires `>=3.9`)
+- Python 3.8+ (`pyproject.toml` requires `>=3.8`; the production host is 3.8)
 
 ### Run
 
@@ -146,6 +146,8 @@ Seven items available (use `!shop` to see current prices and IDs):
 | 13 | Scope | 60 XP | +20% accuracy for your next 5 shots |
 | 14 | Body Armor | 100 XP | Absorbs your next XP-loss event |
 
+Legacy inventory stats still apply if a save has them. `critical_chance` (at most 25%) can double the XP from a hit. `luck_bonus` shifts hit and befriend by at most 10 points. `duck_attraction` speeds spawns by 1% per point, up to +50% for the channel, in addition to bread. Binoculars name the duck that is up, or say that none is there.
+
 ## Gameplay
 
 ### How to Play
@@ -153,7 +155,7 @@ Seven items available (use `!shop` to see current prices and IDs):
 1. Wait for a duck. With `config.json.example` that is every 20–60 minutes (1200–3600 seconds).
 2. In the channel, type `!bang` to shoot it or `!bef` to befriend it.
 3. Earn XP for successful hits or befriending.
-4. Leveling makes the hunt harder. The accuracy bonus falls (from +25 to −30), the number of magazines you carry shrinks (from 3 to 1; each magazine is still 6 bullets), and base jam rises from 0% to 8%. Spawn timing does not change.
+4. Leveling makes the hunt harder. The accuracy bonus falls (from +25 to −30), the number of magazines you carry shrinks (from 3 to 1; each magazine is still 6 bullets), and base jam rises from 0% to 8%. The channel's highest level also slows spawns: the wait is divided by that level's `duck_spawn_speed_modifier` (1.0 at the start, 0.4 at level 8). Bread still adds its 2× progress on top of that longer wait.
 5. Buy items from `!shop`. A Gun Brush subtracts 10 jam points from `jam_modifier`. It does not change the level table.
 
 ### Stats Tracked

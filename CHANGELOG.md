@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-11-29
+
+- Missing or invalid `admins` no longer falls back to the nick `colby`. Admin commands stay unavailable until `admins` is a list. `is_admin` keeps checking later entries for the same nick instead of stopping at the first hostmask miss.
+- Save flush waits out `concurrent.futures.TimeoutError` on Python 3.8–3.10 as well as the builtin `TimeoutError`.
+- SASL logs through `DuckHuntBot.SASL` so only one rotator writes `logs/duckhunt.log`.
+- Legacy shop stats now do something small. `critical_chance` (capped at 25%) can double XP from a hit. `luck_bonus` shifts hit and befriend by at most 10 points. `duck_attraction` adds spawn progress at 0.01 per point, capped at +0.5 for the channel, on top of bread. Binoculars (`reveal_duck`) report the current duck, or that none is there.
+- `duck_spawn_speed_modifier` lengthens the spawn wait for the channel's highest level (wait divided by the modifier, floored at 0.1). Bread's per-second progress is unchanged and still stacks on that longer wait.
+- The duplicate admin PM `!reload` branch inside command execution is gone. PM restart still goes through the private-command path.
+- `PASS` strips CR, LF, and surrounding whitespace before it is sent.
+- `reload_no_chargers` now says there are no spare magazines.
+- `duckhunt.py` loads `config.json` from the repo root and no longer puts `src/` on `sys.path`. `src` is a regular package. `pyproject.toml` allows Python 3.8 and names setuptools as the build backend.
+- `!dh on` tracks the spawn task the same way as other background tasks.
+- Code fallbacks for a missing fast-duck chance and ninja XP match `config.json.example` (0.25 and 15). A config that already sets those keys is unchanged.
+
 ## 2026-11-14
 
 Bread (2x spawn rate for 20 minutes) now shortens the wait that is already running. Each second adds the current multiplier, so those 20 minutes count double and that credit remains after the effect expires. The old wait compared elapsed time to `base_wait / multiplier` and snapped back to the full wait when bread ended first, which is what happened on a 3305-second wait when bread ran from about 3 minutes in until it expired.
@@ -45,7 +59,7 @@ Using a Gun Brush while effective jam is already 0% is refused, and the brush st
 
 ### Reviewed and not changed
 
-- `duck_spawn_speed_modifier` is in the level table and has a helper, but nothing applies it to the spawn timer. The descriptions say higher levels see fewer ducks; the number itself does not say whether it multiplies the wait or the rate. Spawn timing is unchanged.
+- `duck_spawn_speed_modifier` was unused on this date. The 2026-11-29 entry applies it by dividing the spawn wait by the highest level's modifier.
 
 ## 2026-11-06 — Item drops for every duck type
 

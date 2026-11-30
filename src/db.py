@@ -12,6 +12,7 @@ import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FuturesTimeoutError
 from datetime import datetime
 from typing import Any, Dict, Generator, List, Optional, Tuple
 
@@ -949,7 +950,7 @@ class DuckDB:
                     remaining = max(0.05, deadline - time.monotonic())
                     try:
                         future.result(timeout=remaining)
-                    except TimeoutError:
+                    except (TimeoutError, FuturesTimeoutError):
                         continue
                     except Exception:
                         # Write failures are already logged by _log_save_result / drain.

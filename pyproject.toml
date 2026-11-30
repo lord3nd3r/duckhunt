@@ -2,4 +2,8 @@
 name = "duckhunt-bot"
 version = "1.0.0"
 description = "IRC DuckHunt game bot (asyncio, stdlib-only)"
-requires-python = ">=3.9"
+requires-python = ">=3.8"
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"

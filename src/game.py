@@ -66,6 +66,99 @@ class DuckGame:
             return channel.lower()
         return channel
 
+    def _apply_level_spawn_modifier(self, channel, base_wait):
+        """Lengthen the wait using the highest-level player's spawn modifier.
+
+        The table stores a speed (1.0 at level 1, 0.4 at level 8). Dividing the
+        wait by that speed makes higher levels wait longer. Bread still adds
+        its multiplier on top of this longer target.
+        """
+        levels_mgr = getattr(self.bot, "levels", None)
+        if levels_mgr is None or not hasattr(levels_mgr, "get_duck_spawn_modifier"):
+            return base_wait
+        player_levels = []
+        try:
+            getter = getattr(self.db, "get_players_for_channel", None)
+            players = getter(channel) if getter else {}
+            if isinstance(players, dict) and hasattr(levels_mgr, "calculate_player_level"):
+                for pdata in players.values():
+                    if isinstance(pdata, dict):
+                        player_levels.append(levels_mgr.calculate_player_level(pdata))
+        except Exception:
+            self.logger.debug("Could not read channel levels for spawn timing")
+            return base_wait
+        try:
+            modifier = float(levels_mgr.get_duck_spawn_modifier(player_levels))
+        except (TypeError, ValueError):
+            modifier = 1.0
+        if modifier < 0.1:
+            modifier = 0.1
+        adjusted = int(base_wait / modifier)
+        if adjusted < 1:
+            adjusted = 1
+        return adjusted
+
+    def _spawn_tick_rate(self, channel):
+        """Progress added for one second: bread multiplier plus attraction.
+
+        Bread is at least 1. Stored duck_attraction adds 0.01 per point, and
+        the channel bonus stops at +0.5 so a stacked legacy stat cannot run away.
+        """
+        bread = self._get_active_spawn_multiplier(channel)
+        try:
+            bread = float(bread)
+        except (TypeError, ValueError):
+            bread = 1.0
+        if bread < 1.0:
+            bread = 1.0
+        bonus = 0.0
+        try:
+            getter = getattr(self.db, "get_players_for_channel", None)
+            players = getter(channel) if getter else {}
+            total = 0.0
+            if isinstance(players, dict):
+                for pdata in players.values():
+                    if not isinstance(pdata, dict):
+                        continue
+                    try:
+                        total += float(pdata.get("duck_attraction", 0) or 0)
+                    except (TypeError, ValueError):
+                        continue
+            if total > 0:
+                bonus = total / 100.0
+                if bonus > 0.5:
+                    bonus = 0.5
+        except Exception:
+            bonus = 0.0
+        return bread + bonus
+
+    @staticmethod
+    def _luck_points(player):
+        """Hit and befriend adjustment from luck_bonus, clamped to +/-10 points."""
+        try:
+            luck = float(player.get("luck_bonus", 0) or 0)
+        except (TypeError, ValueError):
+            return 0.0
+        if luck > 10.0:
+            return 10.0
+        if luck < -10.0:
+            return -10.0
+        return luck
+
+    def _critical_xp_multiplier(self, player):
+        """2.0 when a critical-hit roll succeeds, otherwise 1.0. Cap is 25%."""
+        try:
+            crit = float(player.get("critical_chance", 0) or 0)
+        except (TypeError, ValueError):
+            return 1.0
+        if crit <= 0:
+            return 1.0
+        if crit > 25.0:
+            crit = 25.0
+        if random.random() < crit / 100.0:
+            return 2.0
+        return 1.0
+
     # -----------------------------------------------------------------------
     # Game loops
     # -----------------------------------------------------------------------
@@ -188,6 +281,7 @@ class DuckGame:
                 if min_wait > max_wait:
                     min_wait, max_wait = max_wait, min_wait
                 base_wait = random.randint(min_wait, max(min_wait, max_wait))
+                base_wait = self._apply_level_spawn_modifier(channel, base_wait)
                 self.logger.debug(
                     f"Next spawn in {channel_key} in {base_wait}s (range {min_wait}-{max_wait})"
                 )
@@ -212,13 +306,7 @@ class DuckGame:
                             f"Spawn loop for {channel_key} stopped (disconnected)"
                         )
                         return
-                    spawn_multiplier = self._get_active_spawn_multiplier(channel)
-                    try:
-                        spawn_multiplier = float(spawn_multiplier)
-                    except (TypeError, ValueError):
-                        spawn_multiplier = 1.0
-                    if spawn_multiplier < 1.0:
-                        spawn_multiplier = 1.0
+                    spawn_multiplier = self._spawn_tick_rate(channel)
                     if spawn_multiplier > 1.0 and not logged_boost:
                         self.logger.debug(
                             f"Bread is speeding the next spawn in {channel_key} "
@@ -351,7 +439,7 @@ class DuckGame:
             "duck_types.golden.chance", self.bot.get_config("golden_duck_chance", 0.15)
         )
         fast_chance = self.bot.get_config(
-            "duck_types.fast.chance", self.bot.get_config("fast_duck_chance", 0.20)
+            "duck_types.fast.chance", self.bot.get_config("fast_duck_chance", 0.25)
         )
         ninja_chance = self.bot.get_config("duck_types.ninja.chance", 0.10)
 
@@ -359,7 +447,7 @@ class DuckGame:
         cumulative = 0
 
         def _hit(chance):
-            nonlocal cumulative, rand
+            nonlocal cumulative
             cumulative += chance
             return rand < cumulative
 
@@ -497,7 +585,7 @@ class DuckGame:
         # Accuracy calculation
         base_acc = self.bot.levels.get_modified_accuracy(player)
         scope_bonus = self._apply_scope_effect(player)
-        hit_chance = max(5, min(100, base_acc + scope_bonus)) / 100.0
+        hit_chance = max(5, min(100, base_acc + scope_bonus + self._luck_points(player))) / 100.0
 
         clover = self._get_active_effect(player, "clover_luck")
         if clover:
@@ -531,7 +619,7 @@ class DuckGame:
 
     def _process_hit(self, nick, channel, channel_key, player, duck, duck_type):
         """Handle a successful shot."""
-        xp_mod = 1.0
+        xp_mod = self._critical_xp_multiplier(player)
         is_flock = duck.get("is_flock", False)
 
         # Boss duck — multi-contributor logic removed; boss duck no longer spawns.
@@ -584,7 +672,7 @@ class DuckGame:
             message_key = "bang_hit_fast"
         elif duck_type == "ninja":
             self.ducks[channel_key].pop(0)
-            xp_gained = int(self.bot.get_config("duck_types.ninja.xp", 14) * xp_mod)
+            xp_gained = int(self.bot.get_config("duck_types.ninja.xp", 15) * xp_mod)
             message_key = "bang_hit_ninja"
         elif duck_type == "flock":
             self.ducks[channel_key].pop(0)
@@ -783,7 +871,8 @@ class DuckGame:
         level_modified_rate = self.bot.levels.get_modified_befriend_rate(
             player, base_rate
         )
-        success_rate = level_modified_rate / 100.0
+        success_rate = (level_modified_rate + self._luck_points(player)) / 100.0
+        success_rate = max(0.05, min(0.95, success_rate))
 
         clover = self._get_active_effect(player, "clover_luck")
         if clover:

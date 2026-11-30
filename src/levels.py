@@ -6,7 +6,7 @@ Manages player levels and difficulty scaling
 import json
 import logging
 import os
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Optional
 
 
 # Historical player_defaults.jam_chance. Saved player records stored an absolute

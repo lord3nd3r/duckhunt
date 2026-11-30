@@ -7,7 +7,7 @@ import json
 import logging
 import os
 import time
-from typing import Any, Dict, List, Optional, Set, Tuple, Union
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from .levels import coerce_jam_modifier
 
@@ -285,7 +285,6 @@ class ShopManager:
         This is called BEFORE consuming inventory items or deducting XP.
         """
         item_type = item.get("type", "unknown")
-        amount = item.get("amount", 0)
 
         if item_type == "ammo":
             current_ammo = affected_player.get("current_ammo", 0)
@@ -606,7 +605,7 @@ class ShopManager:
             }
 
         elif item_type == "luck":
-            # Store luck bonus (would be used in duck spawning logic)
+            # Stored points. Combat applies at most +/-10 of them to hit and befriend.
             current_luck = player.get("luck_bonus", 0)
             new_luck = min(
                 max(current_luck + amount, -50), 100
@@ -628,7 +627,7 @@ class ShopManager:
             }
 
         elif item_type == "duck_attraction":
-            # Increase chance of ducks appearing when this player is online
+            # Permanent spawn-progress bonus for this player's channel, capped in game.py.
             current_attraction = player.get("duck_attraction", 0)
             new_attraction = current_attraction + amount
             player["duck_attraction"] = new_attraction

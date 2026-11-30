@@ -123,9 +123,18 @@ class DuckHuntBot:
         # Set up health checks
         self._setup_health_checks()
 
-        admins_list = self.get_config("admins", ["colby"]) or ["colby"]
+        admins_list = self.get_config("admins", [])
         if not isinstance(admins_list, list):
-            admins_list = ["colby"]
+            self.logger.warning(
+                "admins in config.json is not a list; treating it as empty. "
+                "Admin commands will be unavailable."
+            )
+            admins_list = []
+        if not admins_list:
+            self.logger.warning(
+                "No admins configured; !dh, !rearm, !disarm, !ignore and the other "
+                "admin commands will be ignored until admins are added."
+            )
         self.admins = []
         nick_only_admins = []
         for admin_entry in admins_list:
@@ -323,6 +332,9 @@ class DuckHuntBot:
         if not isinstance(admin_config, list):
             admin_config = []
 
+        import fnmatch
+
+        mask_mismatch = False
         for admin_entry in admin_config:
             if isinstance(admin_entry, str):
                 if admin_entry.lower() == nick:
@@ -331,27 +343,22 @@ class DuckHuntBot:
                     )
                     return True
             elif isinstance(admin_entry, dict):
-                if admin_entry.get("nick", "").lower() == nick:
-                    required_pattern = admin_entry.get("hostmask")
-                    if required_pattern:
-                        import fnmatch
+                entry_nick = admin_entry.get("nick", "")
+                if not isinstance(entry_nick, str) or entry_nick.lower() != nick:
+                    continue
+                required_pattern = admin_entry.get("hostmask")
+                if not required_pattern:
+                    self.logger.warning(
+                        f"Admin access granted via nick-only (no hostmask configured): {user}"
+                    )
+                    return True
+                if fnmatch.fnmatch(user.lower(), str(required_pattern).lower()):
+                    self.logger.info(f"Admin access granted via hostmask: {user}")
+                    return True
+                mask_mismatch = True
 
-                        if fnmatch.fnmatch(user.lower(), required_pattern.lower()):
-                            self.logger.info(
-                                f"Admin access granted via hostmask: {user}"
-                            )
-                            return True
-                        else:
-                            self.logger.warning(
-                                f"Admin nick match but hostmask mismatch: {user} vs {required_pattern}"
-                            )
-                            return False
-                    else:
-                        self.logger.warning(
-                            f"Admin access granted via nick-only (no hostmask configured): {user}"
-                        )
-                        return True
-
+        if mask_mismatch:
+            self.logger.warning(f"Admin nick match but no hostmask matched: {user}")
         return False
 
     def _get_admin_target_player(self, nick, channel, target_nick):
@@ -479,7 +486,7 @@ class DuckHuntBot:
     def send_raw(self, msg):
         """Send raw IRC message with error handling"""
         if not self.writer or self.writer.is_closing():
-            self.logger.warning(f"Cannot send message: connection not available")
+            self.logger.warning("Cannot send message: connection not available")
             return False
 
         try:
@@ -599,8 +606,12 @@ class DuckHuntBot:
         it finishes running, silently dropping it. This wrapper prevents that.
         """
         task = asyncio.create_task(coro)
-        self._background_tasks.add(task)
-        task.add_done_callback(self._background_tasks.discard)
+        tasks = getattr(self, "_background_tasks", None)
+        if tasks is None:
+            tasks = set()
+            self._background_tasks = tasks
+        tasks.add(task)
+        task.add_done_callback(tasks.discard)
         return task
 
     def _prune_rate_limiters(self):
@@ -712,7 +723,7 @@ class DuckHuntBot:
             safe_msg = sanitize_user_input(msg, max_length=4000)
 
             if not safe_target or not safe_msg:
-                self.logger.warning(f"Empty target or message after sanitization")
+                self.logger.warning("Empty target or message after sanitization")
                 return False
 
             messages = split_irc_text(
@@ -782,6 +793,8 @@ class DuckHuntBot:
     async def send_server_password(self):
         """Send server password if configured (must be sent immediately after connection)"""
         password = self.get_config("connection.password")
+        if isinstance(password, str):
+            password = password.replace("\r", "").replace("\n", "").strip()
         if password and password != "your_iline_password_here":
             self.logger.info("Sending server password")
             self.send_raw(f"PASS {password}")
@@ -1241,16 +1254,8 @@ class DuckHuntBot:
                 else:
                     rl["tokens"] -= 1.0
 
-            # Special case: admin PM-only bot restart uses !reload.
-            # In channels, !reload remains the gameplay reload command.
-            if cmd == "reload" and not channel.startswith("#") and self.is_admin(user):
-                await self.error_recovery.safe_execute_async(
-                    lambda: self.handle_reloadbot(nick, channel),
-                    fallback=None,
-                    logger=self.logger,
-                )
-                return
-
+            # Admin PM !reload is handled in _handle_private_command, which
+            # runs before this method. In a channel, !reload reloads the gun.
             entry = self.command_handlers.get(cmd)
             if entry is None:
                 self.logger.debug(f"Unknown command '{cmd}' from {nick}")
@@ -1539,8 +1544,6 @@ class DuckHuntBot:
         bold = _ctrl(colours_map.get("bold", ""))
         reset = _ctrl(colours_map.get("reset", ""))
         green = _ctrl(colours_map.get("green", ""))
-        blue = _ctrl(colours_map.get("blue", ""))
-        yellow = _ctrl(colours_map.get("yellow", ""))
         red = _ctrl(colours_map.get("red", ""))
 
         # Get player level info
@@ -1557,7 +1560,6 @@ class DuckHuntBot:
         )
 
         # Calculate additional stats
-        total_ducks_encountered = ducks_shot + ducks_befriended
         shots_missed = display_player.get("shots_missed", 0)
         total_shots = ducks_shot + shots_missed
         hit_rate = round((ducks_shot / total_shots * 100) if total_shots > 0 else 0, 1)
@@ -1983,7 +1985,6 @@ class DuckHuntBot:
         ducks_bef = player.get("ducks_befriended", 0)
         accuracy = player.get("accuracy", 75)
         shots_fired = player.get("shots_fired", 0)
-        shots_missed = player.get("shots_missed", 0)
         hit_rate = round(ducks_shot / shots_fired * 100, 1) if shots_fired else 0
         streak = player.get("current_streak", 0)
         best_streak = player.get("best_streak", 0)
@@ -2200,6 +2201,29 @@ class DuckHuntBot:
                         message = (
                             f"{nick} > Used {result['item_name']} on {target_nick}!"
                         )
+                elif effect_type == "reveal_duck":
+                    ducks = []
+                    if getattr(self, "game", None) is not None:
+                        ducks = self.game.ducks.get(self.game._channel_key(channel), [])
+                        if not isinstance(ducks, list):
+                            ducks = []
+                    if ducks:
+                        duck = ducks[0]
+                        duck_type = str(duck.get("duck_type", "normal"))
+                        message = self.messages.get(
+                            "use_reveal_duck",
+                            nick=nick,
+                            duck_type=duck_type,
+                            hp_remaining=duck.get("current_hp", 1),
+                        )
+                        if not isinstance(message, str) or message.startswith("[Missing"):
+                            message = (
+                                "{0} > You spot a {1} duck ({2} HP).".format(
+                                    nick, duck_type, duck.get("current_hp", 1)
+                                )
+                            )
+                    else:
+                        message = "{0} > You see no duck nearby.".format(nick)
                 else:
                     message = f"{nick} > Used {result['item_name']}!"
 
@@ -2877,9 +2901,10 @@ class DuckHuntBot:
                     target_key not in self.game._channel_spawn_tasks
                     or self.game._channel_spawn_tasks[target_key].done()
                 ):
-                    self.game._channel_spawn_tasks[target_key] = asyncio.create_task(
+                    task = self._track_task(
                         self.game._channel_spawn_loop(target_channel)
                     )
+                    self.game._channel_spawn_tasks[target_key] = task
             self.send_message(
                 reply_target,
                 f"{nick} > DuckHunt has been enabled in {target_channel}.",
