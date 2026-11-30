@@ -1249,7 +1249,8 @@ class DuckGame:
         """Return ``(drop_chance, drop_table)`` for one killing shot.
 
         A non-empty ``item_drops.<type>_duck_drops`` list is that type's loot,
-        including an explicit ``drop_chance`` of 0 (configured to never drop).
+        including an explicit ``drop_chance`` of 0. That zero skips ordinary
+        rolls; the check is ``random > chance``, so an exact 0.0 still drops.
         When that type has no table, both values come from the normal duck.
         Flock members are normal ducks and have no table of their own, so they
         use this path. The same fallback covers any other type that was never

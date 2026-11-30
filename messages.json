@@ -66,7 +66,7 @@
   "help_header": "DuckHunt Commands:",
   "help_user_commands": "{prefix}bang - Shoot at ducks | {prefix}bef - Befriend ducks | {prefix}reload - Reload your gun | {prefix}shop - View/buy from shop | {prefix}duckstats - View your stats and items | {prefix}topduck - View leaderboards | {prefix}use - Use inventory items | {prefix}give - Give items to other players",
   "help_help_command": "{prefix}duckhelp - Show this help",
-  "help_admin_commands": "Admin: {prefix}dh <on|off|status> [#channel] | {prefix}rearm <player|all> | {prefix}disarm <player> | {prefix}ignore <player> | {prefix}unignore <player> | {prefix}ducklaunch [duck_type] (all support /msg)",
+  "help_admin_commands": "Admin: {prefix}dh <on|off|status> [#channel] | In channel: {prefix}rearm <player|all>, {prefix}ducklaunch [type]. In PM: {prefix}rearm all | {prefix}rearm <#channel> <player>, {prefix}ducklaunch <#channel> [type]. Also {prefix}disarm, {prefix}ignore, {prefix}unignore. An empty admins list disables these.",
   "admin_rearm_player": "[ADMIN] {target} has been rearmed by {admin}",
   "admin_rearm_all": "[ADMIN] All players have been rearmed by {admin}",
   "admin_rearm_self": "[ADMIN] {admin} has rearmed themselves",

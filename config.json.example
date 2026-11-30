@@ -37,7 +37,7 @@
   "admins": [
     "yourNickHere"
   ],
-  "_comment_admins": "A string entry matches the nickname only. Anyone who takes that nick is an admin. Prefer an object with both nick and hostmask. The mask is matched against the full nick!ident@host prefix. Many idents start with ~ (nick!~ident@host). Include the tilde only when it is really there, e.g. {\"nick\": \"yourNickHere\", \"hostmask\": \"*!~ident@trusted.example\"}. *!ident@host does not match !~ident. The tilde is not always present.",
+  "_comment_admins": "Must be a list. An empty list, a missing key, or a non-list turns admin commands off. There is no default nick. A string entry matches the nickname only, so anyone who takes that nick is an admin. Prefer an object with both nick and hostmask. The mask is matched against the full nick!ident@host prefix, and later entries for the same nick are still checked. Many idents start with ~ (nick!~ident@host). Include the tilde only when it is really there, e.g. {\"nick\": \"yourNickHere\", \"hostmask\": \"*!~ident@trusted.example\"}. *!ident@host does not match !~ident. The tilde is not always present.",
   "commands": {
     "_comment_prefix": "The character(s) that trigger bot commands in-channel and in PM, e.g. '!' for !bang, '@' for @bang, '$' for $bang. Must be non-empty and contain no whitespace.",
     "prefix": "!"
@@ -46,6 +46,7 @@
     "spawn_min": 1200,
     "spawn_max": 3600,
     "_comment_flock_chance": "Omitted on purpose. When duck_spawning.flock_chance is absent, about 8% of spawns (0.08) are flocks. Set the key only to override that code default.",
+    "_comment_level_spawn": "levels.json duck_spawn_speed_modifier divides this wait for the channel's highest level. 1.0 leaves it unchanged. 0.4 makes it 2.5 times longer. Bread then adds 2x progress per second on that longer wait, and the credit remains after the 20 minutes end.",
     "timeout": 60,
     "rearm_on_duck_shot": true
   },

@@ -30,10 +30,10 @@ DuckHunt is an asyncio-based IRC bot that runs a classic "duck hunting" mini-gam
 
 ### Run
 
-From the repo root:
+`config.json` is read from the folder that contains `duckhunt.py`, not from the shell's current directory.
 
 ```bash
-python3 duckhunt.py
+python3 /path/to/duckhunt/duckhunt.py
 ```
 
 ## Configuration
@@ -52,7 +52,7 @@ Then edit `config.json`:
 - `connection.ssl_verify` (default `true`) validates the server's TLS certificate.
   Only set to `false` for testing or trusted self-signed certificates; disabling it
   removes protection against man-in-the-middle attacks.
-- `admins`. Each entry is either:
+- `admins`. Leave this as a list. An empty list, a missing key, or a value that is not a list turns admin commands off. There is no built-in admin nick. Each entry is either:
   - a plain nick string, e.g. `"yourNickHere"`. That matches the nickname only, so anyone
     who takes the nick is an admin. The bot logs a startup warning for every nick-only entry.
   - an object with both `nick` and `hostmask`, for example
@@ -220,7 +220,7 @@ python3 -m py_compile src/*.py duckhunt.py
 
 ### Code Quality
 
-- Atomic database writes with JSON validation.
+- Database writes go to a temp file and then replace the live file. A burst of saves keeps the newest snapshot.
 - Comprehensive input sanitization.
 - Health check monitoring.
 - Per-player rate limiting to prevent abuse.

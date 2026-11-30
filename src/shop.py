@@ -932,7 +932,7 @@ class ShopManager:
     # -------------------------------------------------------------------
 
     def _handle_reveal_duck(self, item: dict) -> dict:
-        """Binoculars — caller must check current duck type and send PM."""
+        """Binoculars. The command handler reports the current duck, or that none is up."""
         return {"type": "reveal_duck", "reveal": True}
 
     def _handle_second_chance(self, player: dict, item: dict) -> dict:

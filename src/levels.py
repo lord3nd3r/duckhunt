@@ -250,11 +250,16 @@ class LevelManager:
         return max(0.0, min(100.0, base + modifier))
 
     def get_duck_spawn_modifier(self, player_levels: list) -> float:
-        """Get duck spawn speed modifier based on highest level player in channel"""
+        """Speed factor for the channel's highest level.
+
+        The spawn loop divides the rolled wait by this value. 1.0 leaves the
+        wait alone. 0.4 makes that wait 2.5 times longer. Bread progress is
+        applied afterwards, one second at a time.
+        """
         if not player_levels:
             return 1.0
 
-        # Use the modifier from the highest level player (makes it harder for everyone)
+        # Highest level in the channel sets the pace for everyone there.
         max_level = max(player_levels)
         level_data = self.get_level_data(max_level)
 

@@ -13,6 +13,7 @@
 - `duckhunt.py` loads `config.json` from the repo root and no longer puts `src/` on `sys.path`. `src` is a regular package. `pyproject.toml` allows Python 3.8 and names setuptools as the build backend.
 - `!dh on` tracks the spawn task the same way as other background tasks.
 - Code fallbacks for a missing fast-duck chance and ninja XP match `config.json.example` (0.25 and 15). A config that already sets those keys is unchanged.
+- Docs, `!duckhelp`, and example comments match this behavior: no default admin nick, level spawn slowdown, bread credit that survives expiry, and the small legacy shop effects.
 
 ## 2026-11-14
 
@@ -63,7 +64,7 @@ Using a Gun Brush while effective jam is already 0% is refused, and the brush st
 
 ## 2026-11-06 — Item drops for every duck type
 
-A killing shot rolls one item drop. Normal, fast, golden, and ninja keep the drop chance and table in config when that type has a non-empty `*_duck_drops` list (`config.json.example`: normal 15%, fast 25%, ninja 30%, golden 50%). Flock members have no table. Each member you kill uses the normal duck's chance and `normal_duck_drops`. Any other type without a table does the same, so a missing table is not a silent 0% drop. A type that has a table and `drop_chance` 0 still never drops.
+A killing shot rolls one item drop. Normal, fast, golden, and ninja keep the drop chance and table in config when that type has a non-empty `*_duck_drops` list (`config.json.example`: normal 15%, fast 25%, ninja 30%, golden 50%). Flock members have no table. Each member you kill uses the normal duck's chance and `normal_duck_drops`. Any other type without a table does the same, so a missing table is not a silent 0% drop. `drop_chance` 0 skips ordinary rolls; it is not absolute, because the check is `random > chance`.
 
 Misses, ninja dodges, befriends, fly-aways, and a golden duck's non-killing hits do not drop. One flock is not one shared roll: each member is one shot and at most one item. The same inventory total cap as before still applies. No config edit is required for a bot whose config already has normal duck drops. `drop_chance` 0 on a type that has a table skips ordinary rolls. The comparison is `random > chance`, so a roll of exactly 0.0 would still drop.
 
