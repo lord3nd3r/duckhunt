@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-19
+
+- `!daily` XP is configurable under a `daily` section. Omitted keys keep the new defaults, so an existing `config.json` does not need an edit. Existing `last_daily`, `daily_streak`, and `last_daily_date` player fields are unchanged.
+- Default base XP is now 15–30 (was 10–25). Each streak day after day 1 adds 5 XP (was 2). The streak bonus is capped at 250 XP by default; `daily.streak_bonus_cap` of `0` or `null` leaves it uncapped.
+- Milestone bonuses: +25 XP every 7 days (7, 14, 21, ...) and +100 XP every 30 days (30, 60, 90, ...). A day that is both pays both. The claim message names the milestone bonus when one is awarded.
+- A 19-day streak now awards 105–120 XP (base 15–30 plus 90 streak XP). The old formula gave about 46–61 XP.
+
 ## 2026-11-29
 
 - Missing or invalid `admins` no longer falls back to the nick `colby`. Admin commands stay unavailable until `admins` is a list. `is_admin` keeps checking later entries for the same nick instead of stopping at the first hostmask miss.
@@ -70,7 +77,7 @@ Misses, ninja dodges, befriends, fly-aways, and a golden duck's non-killing hits
 
 ### Still unchanged
 
-- `!daily` remains a 24 hour cooldown. The streak still uses the local calendar date, and the per-day bonus is still unbounded. The help text already says 24 hours.
+- `!daily` remains a 24 hour cooldown. The streak still uses the local calendar date. The 2026-12-19 entry raises the streak bonus and adds a default cap. The help text already says 24 hours.
 - Nicks and channels still use `str.lower()`. RFC 1459 casemapping would risk merging or splitting saved names, so there is no automatic rewrite.
 - No player-count check was added to block saves. A small or empty database can be legitimate.
 

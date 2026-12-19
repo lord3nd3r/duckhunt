@@ -123,6 +123,15 @@
     "_comment_jam_chance": "Legacy baseline only, not the chance a hunter rolls. New players also store jam_modifier 0. Displayed jam and the bang roll are the level base plus jam_modifier (level 1 is 0%, level 8 is 8%, before brushes). A stored 15 with no jam_modifier migrates to modifier 0. A stored 0 migrates to -15. Using a Gun Brush subtracts 10 from jam_modifier. Using one at 0% effective jam is refused and the item stays in inventory. Do not delete jam_modifier from duckhunt.json.",
     "xp": 0
   },
+  "daily": {
+    "_comment": "!daily XP. Omitted keys use these defaults, so an existing config.json does not need this section. Base XP is a random roll from xp_min to xp_max. Each extra streak day adds streak_bonus_per_day, capped at streak_bonus_cap (0 or null means uncapped). Days 7, 14, 21, ... add weekly_milestone_bonus. Days 30, 60, 90, ... add monthly_milestone_bonus. A day that is both (210) pays both.",
+    "xp_min": 15,
+    "xp_max": 30,
+    "streak_bonus_per_day": 5,
+    "streak_bonus_cap": 250,
+    "weekly_milestone_bonus": 25,
+    "monthly_milestone_bonus": 100
+  },
   "gameplay": {
     "befriend_success_rate": 75,
     "befriend_xp": 5,

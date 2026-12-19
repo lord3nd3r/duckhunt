@@ -64,6 +64,12 @@ Then edit `config.json`:
 - `commands.prefix` (default `"!"`) - the character(s) that trigger bot commands, e.g.
   `!bang`, `@bang`, `$bang`. Must be non-empty and contain no whitespace. All command
   usage/help text (including `!duckhelp`) automatically reflects whatever prefix you configure.
+- `daily` - `!daily` XP. Omitted keys use the defaults below, so an existing `config.json` does not need this section.
+  - `daily.xp_min` / `daily.xp_max` (default 15–30) - random base XP for the claim
+  - `daily.streak_bonus_per_day` (default 5) - extra XP for each streak day after day 1
+  - `daily.streak_bonus_cap` (default 250) - maximum streak bonus. `0` or `null` leaves it uncapped
+  - `daily.weekly_milestone_bonus` (default 25) - extra XP on days 7, 14, 21, ...
+  - `daily.monthly_milestone_bonus` (default 100) - extra XP on days 30, 60, 90, ...
 
 Duck waits are `duck_spawning.spawn_min` and `duck_spawning.spawn_max`, in seconds. `config.json.example` uses 1200–3600 (20–60 minutes). If those keys are omitted, the code uses 300–900 seconds (5–15 minutes). When `duck_spawning.flock_chance` is omitted, about 8% of spawns (`0.08`) are flocks. Set that key only to override the 8%.
 
@@ -104,7 +110,7 @@ Hunting and shop commands work in a channel. In a private message they are refus
 - `!bang` - Shoot at a duck
 - `!bef` / `!befriend` - Try to befriend a duck
 - `!reload` - Reload your gun
-- `!daily` - Claim your daily XP bonus (resets every 24h, builds streaks)
+- `!daily` - Claim your daily XP bonus (resets every 24h). Default claim is 15–30 XP, plus 5 XP per extra streak day (capped at 250), plus 25 XP every 7 days and 100 XP every 30 days
 - `!duckstats [player]` - View hunting statistics for the current channel
 - `!profile` - Get a detailed hunter stat card sent to your PM
 - `!topduck` - View channel leaderboard

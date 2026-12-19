@@ -1779,7 +1779,7 @@ class DuckHuntBot:
             f"  {p}inv - Quick view your inventory",
             f"  {p}effects - Show active temporary effects and timers",
             f"  {p}achievements - View your earned achievement badges (PM)",
-            f"  {p}daily - Claim your daily XP bonus (resets every 24h)",
+            f"  {p}daily - Claim daily XP (24h). Streaks add XP; 7- and 30-day milestones pay extra",
             "",
             "SHOP COMMANDS:",
             f"  {p}shop - View available items",
@@ -1824,7 +1824,7 @@ class DuckHuntBot:
             "- The highest level in the channel slows the next duck (level 8 waits 2.5x).",
             "- A killing shot can drop one item. Misses, dodges, befriends, and fly-aways do not.",
             "- Saved luck, critical chance, duck attraction, and binoculars still do a small amount.",
-            f"- Claim {p}daily every day to build your streak and earn bonus XP",
+            f"- Claim {p}daily every day to build your streak. Longer streaks add XP, with extra bonuses every 7 and 30 days",
             "",
             "Good luck hunting!",
         ]
@@ -1851,10 +1851,130 @@ class DuckHuntBot:
     # New command handlers
     # -------------------------------------------------------------------
 
-    async def handle_daily(self, nick, channel, player):
-        """Handle !daily — claim a daily XP bonus once per 24 hours."""
+    def _daily_int_config(self, key, default):
+        """Read daily.<key> as an int, falling back to default on missing/invalid."""
+        raw = self.get_config(f"daily.{key}", default)
+        if raw is None:
+            return default
+        try:
+            return int(raw)
+        except (TypeError, ValueError):
+            return default
+
+    def _daily_reward_settings(self):
+        """!daily XP settings. Omitted keys keep the built-in defaults.
+
+        streak_bonus_cap of 0 or null means the per-day streak bonus is uncapped.
+        """
+        xp_min = self._daily_int_config("xp_min", 15)
+        xp_max = self._daily_int_config("xp_max", 30)
+        if xp_min > xp_max:
+            xp_min, xp_max = xp_max, xp_min
+
+        per_day = self._daily_int_config("streak_bonus_per_day", 5)
+        if per_day < 0:
+            per_day = 5
+
+        cap_raw = self.get_config("daily.streak_bonus_cap", 250)
+        if cap_raw is None:
+            cap = None
+        else:
+            try:
+                cap_val = int(cap_raw)
+            except (TypeError, ValueError):
+                cap = 250
+            else:
+                if cap_val == 0:
+                    cap = None
+                elif cap_val < 0:
+                    cap = 250
+                else:
+                    cap = cap_val
+
+        weekly = self._daily_int_config("weekly_milestone_bonus", 25)
+        if weekly < 0:
+            weekly = 25
+        monthly = self._daily_int_config("monthly_milestone_bonus", 100)
+        if monthly < 0:
+            monthly = 100
+
+        return {
+            "xp_min": xp_min,
+            "xp_max": xp_max,
+            "streak_bonus_per_day": per_day,
+            "streak_bonus_cap": cap,
+            "weekly_milestone_bonus": weekly,
+            "monthly_milestone_bonus": monthly,
+        }
+
+    def compute_daily_reward(self, streak, base_xp=None):
+        """Return the !daily XP breakdown for a streak length.
+
+        Total = base roll + capped (streak-1)*per_day + weekly/monthly milestones.
+        """
         import random as _random
 
+        settings = self._daily_reward_settings()
+        try:
+            streak = int(streak)
+        except (TypeError, ValueError):
+            streak = 1
+        if streak < 1:
+            streak = 1
+
+        if base_xp is None:
+            base_xp = _random.randint(settings["xp_min"], settings["xp_max"])
+        else:
+            try:
+                base_xp = int(base_xp)
+            except (TypeError, ValueError):
+                base_xp = settings["xp_min"]
+
+        streak_bonus = (streak - 1) * settings["streak_bonus_per_day"]
+        cap = settings["streak_bonus_cap"]
+        capped = False
+        if cap is not None and streak_bonus > cap:
+            streak_bonus = cap
+            capped = True
+
+        weekly_bonus = 0
+        monthly_bonus = 0
+        if streak % 7 == 0:
+            weekly_bonus = settings["weekly_milestone_bonus"]
+        if streak % 30 == 0:
+            monthly_bonus = settings["monthly_milestone_bonus"]
+
+        total = base_xp + streak_bonus + weekly_bonus + monthly_bonus
+        return {
+            "base_xp": base_xp,
+            "streak_bonus": streak_bonus,
+            "weekly_bonus": weekly_bonus,
+            "monthly_bonus": monthly_bonus,
+            "total": total,
+            "capped": capped,
+            "streak": streak,
+        }
+
+    def format_daily_claim_message(self, nick, reward):
+        """IRC line for a successful !daily claim, including milestone callouts."""
+        streak = reward.get("streak", 1)
+        total = reward.get("total", 0)
+        parts = [f"{streak}-day streak!"]
+        if streak > 1:
+            parts.append("Bonus XP included!")
+        weekly = reward.get("weekly_bonus", 0) or 0
+        monthly = reward.get("monthly_bonus", 0) or 0
+        if weekly:
+            parts.append(f"7-day milestone +{weekly} XP!")
+        if monthly:
+            parts.append(f"30-day milestone +{monthly} XP!")
+        streak_msg = " (" + " ".join(parts) + ")" if streak > 0 else ""
+        return (
+            f"{nick} > Daily bonus claimed! +{total} XP{streak_msg} Come back tomorrow!"
+        )
+
+    async def handle_daily(self, nick, channel, player):
+        """Handle !daily — claim a daily XP bonus once per 24 hours."""
         now = time.time()
         last_daily = player.get("last_daily", 0)
         if now - last_daily < 86400:
@@ -1880,20 +2000,11 @@ class DuckHuntBot:
         player["last_daily"] = now
 
         daily_streak = player.get("daily_streak", 1)
-        xp_bonus = _random.randint(10, 25) + (daily_streak - 1) * 2  # Streak bonus
+        reward = self.compute_daily_reward(daily_streak)
+        xp_bonus = reward["total"]
         player["xp"] = player.get("xp", 0) + xp_bonus
 
-        streak_msg = (
-            f" ({daily_streak}-day streak!"
-            + (" Bonus XP included!" if daily_streak > 1 else "")
-            + ")"
-            if daily_streak > 0
-            else ""
-        )
-        self.send_message(
-            channel,
-            f"{nick} > Daily bonus claimed! +{xp_bonus} XP{streak_msg} Come back tomorrow!",
-        )
+        self.send_message(channel, self.format_daily_claim_message(nick, reward))
 
         new_ach = self.game._check_achievements(player, "daily")
         for ach in new_ach:
