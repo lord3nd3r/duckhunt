@@ -8,6 +8,8 @@ import logging
 import random
 import time
 
+from .effects import reconcile_temporary_effects
+
 # ---------------------------------------------------------------------------
 # Achievement definitions
 # ---------------------------------------------------------------------------
@@ -765,8 +767,8 @@ class DuckGame:
             return result
 
         player["xp"] = max(0, player.get("xp", 0) - 1)
-        accuracy_loss = self.bot.get_config("gameplay.accuracy_loss_on_miss", 2)
-        min_accuracy = self.bot.get_config("gameplay.min_accuracy", 10)
+        accuracy_loss = self.bot.get_config("gameplay.accuracy_loss_on_miss", 1)
+        min_accuracy = self.bot.get_config("gameplay.min_accuracy", 30)
         player["accuracy"] = max(
             player.get("accuracy", 75) - accuracy_loss, min_accuracy
         )
@@ -1214,15 +1216,32 @@ class DuckGame:
         return False
 
     def _clean_expired_effects(self):
-        """Remove expired temporary effects from all players."""
+        """Remove expired temporary effects from all players.
+
+        Legacy accuracy/jam sabotages mutated stored stats. Reconcile restores
+        those stats before the expired marker is dropped, including after a
+        restart when the timeout loop is the first thing to touch the record.
+        """
         current_time = time.time()
         try:
+            max_accuracy = 100
+            try:
+                max_accuracy = int(
+                    self.bot.get_config("gameplay.max_accuracy", 100) or 100
+                )
+            except (TypeError, ValueError, AttributeError):
+                max_accuracy = 100
             for _ch, player_name, player_data in self.db.iter_all_players():
-                effects = player_data.get("temporary_effects", [])
-                active = [e for e in effects if e.get("expires_at", 0) > current_time]
-                if len(active) != len(effects):
-                    player_data["temporary_effects"] = active
-                    self.logger.debug(f"Cleaned expired effects for {player_name}")
+                if not isinstance(player_data, dict):
+                    continue
+                before = list(player_data.get("temporary_effects", []) or [])
+                changed = reconcile_temporary_effects(
+                    player_data, now=current_time, max_accuracy=max_accuracy
+                )
+                if changed:
+                    after = player_data.get("temporary_effects", [])
+                    if len(after) != len(before):
+                        self.logger.debug(f"Cleaned expired effects for {player_name}")
         except Exception as e:
             self.logger.error(f"Error cleaning expired effects: {e}")
 

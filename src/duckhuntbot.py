@@ -15,6 +15,12 @@ from .error_handling import (
     sanitize_irc_target,
     sanitize_user_input,
 )
+from .effects import (
+    DEFAULT_MIN_ACCURACY,
+    effective_base_accuracy,
+    effect_is_active,
+    reconcile_temporary_effects,
+)
 from .game import DuckGame
 from .levels import LevelManager
 from .logging_utils import setup_logger
@@ -164,7 +170,14 @@ class DuckHuntBot:
         levels_file = os.path.join(
             os.path.dirname(os.path.dirname(__file__)), "levels.json"
         )
-        self.levels = LevelManager(levels_file)
+        try:
+            min_accuracy = int(
+                self.get_config("gameplay.min_accuracy", DEFAULT_MIN_ACCURACY)
+                or DEFAULT_MIN_ACCURACY
+            )
+        except (TypeError, ValueError):
+            min_accuracy = DEFAULT_MIN_ACCURACY
+        self.levels = LevelManager(levels_file, min_accuracy=min_accuracy)
 
         shop_file = os.path.join(
             os.path.dirname(os.path.dirname(__file__)), "shop.json"
@@ -1555,8 +1568,10 @@ class DuckHuntBot:
         xp = display_player.get("xp", 0)
         ducks_shot = display_player.get("ducks_shot", 0)
         ducks_befriended = display_player.get("ducks_befriended", 0)
-        accuracy = display_player.get(
-            "accuracy", self.get_config("player_defaults.accuracy", 75)
+        if isinstance(display_player, dict):
+            reconcile_temporary_effects(display_player)
+        accuracy = effective_base_accuracy(
+            display_player, self.get_config("player_defaults.accuracy", 75)
         )
 
         # Calculate additional stats
@@ -1634,10 +1649,11 @@ class DuckHuntBot:
         # Add temporary effects if any
         temp_effects = display_player.get("temporary_effects", [])
         if temp_effects:
+            now = time.time()
             active_effects = [
-                effect.get("name", "Unknown Effect")
+                effect.get("name", effect.get("type", "Unknown Effect"))
                 for effect in temp_effects
-                if isinstance(effect, dict)
+                if isinstance(effect, dict) and effect_is_active(effect, now)
             ]
             if active_effects:
                 stats_parts.append(f"Effects:{','.join(active_effects)}")
@@ -2016,10 +2032,12 @@ class DuckHuntBot:
 
     async def handle_effects(self, nick, channel, player):
         """Handle !effects — show active temporary effects with remaining time."""
+        if isinstance(player, dict):
+            reconcile_temporary_effects(player)
         effects = player.get("temporary_effects", [])
         now = time.time()
         active = [
-            e for e in effects if isinstance(e, dict) and e.get("expires_at", 0) > now
+            e for e in effects if isinstance(e, dict) and effect_is_active(e, now)
         ]
         if not active:
             self.send_message(
@@ -2042,6 +2060,10 @@ class DuckHuntBot:
             extra = ""
             if e.get("type") == "temporary_accuracy":
                 extra = f" ({e.get('shots_remaining', '?')} shots left)"
+            elif e.get("type") == "accuracy_reduction":
+                extra = f" ({e.get('applied', e.get('amount', '?'))} accuracy)"
+            elif e.get("type") == "jam_increase":
+                extra = f" (+{e.get('applied', e.get('amount', '?'))} jam)"
             parts.append(f"{name}{extra} [{time_str}]")
         self.send_message(channel, f"{nick} > Active effects: {' | '.join(parts)}")
 
@@ -2097,7 +2119,9 @@ class DuckHuntBot:
         xp = player.get("xp", 0)
         ducks_shot = player.get("ducks_shot", 0)
         ducks_bef = player.get("ducks_befriended", 0)
-        accuracy = player.get("accuracy", 75)
+        if isinstance(player, dict):
+            reconcile_temporary_effects(player)
+        accuracy = effective_base_accuracy(player, 75)
         shots_fired = player.get("shots_fired", 0)
         hit_rate = round(ducks_shot / shots_fired * 100, 1) if shots_fired else 0
         streak = player.get("current_streak", 0)
@@ -2147,7 +2171,7 @@ class DuckHuntBot:
         active_fx = [
             e
             for e in player.get("temporary_effects", [])
-            if isinstance(e, dict) and e.get("expires_at", 0) > now
+            if isinstance(e, dict) and effect_is_active(e, now)
         ]
         if active_fx:
             fx_names = [e.get("name", e.get("type", "?")) for e in active_fx]

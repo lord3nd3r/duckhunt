@@ -8,6 +8,13 @@ import logging
 import os
 from typing import Any, Dict, Optional
 
+from .effects import (
+    DEFAULT_MIN_ACCURACY,
+    accuracy_delta_from_effects,
+    jam_delta_from_effects,
+    reconcile_temporary_effects,
+)
+
 
 # Historical player_defaults.jam_chance. Saved player records stored an absolute
 # jam percentage (15 untouched, lower after a Gun Brush). Level tables later became
@@ -56,10 +63,16 @@ def coerce_jam_modifier(player: Dict[str, Any]) -> int:
 class LevelManager:
     """Manages the DuckHunt level system and difficulty scaling"""
 
-    def __init__(self, levels_file: str = "levels.json"):
+    def __init__(
+        self, levels_file: str = "levels.json", min_accuracy: int = DEFAULT_MIN_ACCURACY
+    ):
         self.levels_file = levels_file
         self.levels_data = {}
         self.logger = logging.getLogger("DuckHuntBot.Levels")
+        try:
+            self.min_accuracy = int(min_accuracy)
+        except (TypeError, ValueError):
+            self.min_accuracy = DEFAULT_MIN_ACCURACY
         self.load_levels()
 
     def load_levels(self):
@@ -199,16 +212,34 @@ class LevelManager:
         }
 
     def get_modified_accuracy(self, player: Dict[str, Any]) -> int:
-        """Get player's accuracy modified by their level"""
-        base_accuracy = player.get(
-            "accuracy", 75
-        )  # This will be updated by bot config in create_player
+        """Get player's accuracy modified by their level and active sabotage.
+
+        Temporary accuracy reductions apply here while they are active, so the
+        stored ``accuracy`` field stays the hunter's real stat. The result is
+        clamped to ``min_accuracy`` (default 30) so a high-level hunter who
+        drops near the floor still has a playable hit chance.
+        """
+        if isinstance(player, dict):
+            reconcile_temporary_effects(player)
+        try:
+            base_accuracy = int(player.get("accuracy", 75))
+        except (TypeError, ValueError, AttributeError):
+            base_accuracy = 75
+        base_accuracy += accuracy_delta_from_effects(player)
         level_info = self.get_player_level_info(player)
         modifier = level_info.get("accuracy_modifier", 0)
 
-        # Apply modifier and clamp between 10-100
         modified_accuracy = base_accuracy + modifier
-        return max(10, min(100, modified_accuracy))
+        floor = (
+            self.min_accuracy
+            if isinstance(self.min_accuracy, int)
+            else DEFAULT_MIN_ACCURACY
+        )
+        if floor < 1:
+            floor = 1
+        if floor > 100:
+            floor = 100
+        return max(floor, min(100, modified_accuracy))
 
     def get_modified_befriend_rate(
         self, player: Dict[str, Any], base_rate: float = 75.0
@@ -223,13 +254,16 @@ class LevelManager:
     def get_jam_chance(self, player: Dict[str, Any]) -> float:
         """Effective jam chance used for both the !bang roll and stat display.
 
-        Level tables supply the base chance. Gun brushes, jam resistance, and
-        sabotage persist as ``jam_modifier`` (a percentage-point delta, negative
-        when the gun is cleaner). The roll clamps at 0, so 0 means the gun
-        cannot jam. The modifier is kept in full when the current level's base
-        is already lower than the brush, so it still applies after leveling.
+        Level tables supply the base chance. Gun brushes and jam resistance
+        persist as ``jam_modifier`` (a percentage-point delta, negative when
+        the gun is cleaner). Active jam sabotage adds on top of that while the
+        effect lasts. The roll clamps at 0, so 0 means the gun cannot jam.
+        The modifier is kept in full when the current level's base is already
+        lower than the brush, so it still applies after leveling.
         """
         player = player if isinstance(player, dict) else {}
+        if player:
+            reconcile_temporary_effects(player)
         level_info = self.get_player_level_info(player)
         level_data = self.get_level_data(level_info["level"])
         has_level_jam = isinstance(level_data, dict) and "jam_chance" in level_data
@@ -240,14 +274,14 @@ class LevelManager:
                 absolute = float(player.get("jam_chance", 5))
             except (TypeError, ValueError):
                 absolute = 5.0
-            return max(0.0, min(100.0, absolute))
+            return max(0.0, min(100.0, absolute + jam_delta_from_effects(player)))
 
         try:
             base = float(level_data["jam_chance"])
         except (TypeError, ValueError):
             base = 0.0
         modifier = coerce_jam_modifier(player)
-        return max(0.0, min(100.0, base + modifier))
+        return max(0.0, min(100.0, base + modifier + jam_delta_from_effects(player)))
 
     def get_duck_spawn_modifier(self, player_levels: list) -> float:
         """Speed factor for the channel's highest level.

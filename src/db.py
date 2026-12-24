@@ -17,6 +17,7 @@ from datetime import datetime
 from typing import Any, Dict, Generator, List, Optional, Tuple
 
 from .error_handling import ErrorRecovery, RetryConfig, sanitize_user_input, with_retry
+from .effects import reconcile_temporary_effects
 from .levels import LEGACY_JAM_BASELINE
 
 
@@ -70,6 +71,30 @@ class DuckDB:
             self.channels = data["channels"]
         else:
             self.channels = {}
+        self._reconcile_loaded_effects()
+
+    def _reconcile_loaded_effects(self) -> None:
+        """Restore legacy sabotages and drop expired effects on every loaded record."""
+        try:
+            max_accuracy = 100
+            if self.bot:
+                try:
+                    max_accuracy = int(
+                        self.bot.get_config("gameplay.max_accuracy", 100) or 100
+                    )
+                except (TypeError, ValueError, AttributeError):
+                    max_accuracy = 100
+            for _channel, channel_data in (self.channels or {}).items():
+                if not isinstance(channel_data, dict):
+                    continue
+                players = channel_data.get("players", {})
+                if not isinstance(players, dict):
+                    continue
+                for player in players.values():
+                    if isinstance(player, dict):
+                        reconcile_temporary_effects(player, max_accuracy=max_accuracy)
+        except Exception as e:
+            self.logger.error(f"Error reconciling temporary effects on load: {e}")
 
     @staticmethod
     def _normalize_channel(channel: str) -> str:
@@ -755,6 +780,21 @@ class DuckDB:
             ]
             clean_effects = valid_effects[-20:]
         sanitized["temporary_effects"] = clean_effects
+        try:
+            max_accuracy = (
+                self.bot.get_config("gameplay.max_accuracy", 100) if self.bot else 100
+            )
+        except Exception:
+            max_accuracy = 100
+        try:
+            max_accuracy = int(max_accuracy)
+        except (TypeError, ValueError):
+            max_accuracy = 100
+        # Restore legacy sabotages here, but leave expiry to the timeout loop
+        # and the load pass so sanitize does not drop markers tests still keep.
+        reconcile_temporary_effects(
+            sanitized, max_accuracy=max_accuracy, drop_expired=False
+        )
 
         # Add any missing fields that messages might reference
         additional_fields = {

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-24
+
+- Temporary accuracy sabotage (`sabotage_accuracy` / `accuracy_reduction`) and jam sabotage (`sabotage_jam` / `jam_increase`) no longer rewrite stored `accuracy` or `jam_modifier`. The penalty applies while the effect is active and disappears when it expires, including after a restart. `!duckstats`, `!profile`, and `!effects` show the live values. Other temporary effects (bread, clover, insurance, wet clothes, hunting dog, scope, trap, body armor) already applied only while active; expiry still just drops those markers.
+- Saves that still have an old sabotage marker get the stored stat restored once on load. If that marker was already cleaned, the old permanent change cannot be reconstructed from `duckhunt.json`.
+- Default `gameplay.accuracy_loss_on_miss` is 1 (was 2), matching `accuracy_gain_on_hit`. Default `gameplay.min_accuracy` is 30 (was 10). Hit chance after the level modifier uses the same floor, so a Level 7 hunter at the floor shoots at 30% rather than 10%. An existing `config.json` that already sets those keys keeps its values; update them if you want the new defaults.
+
 ## 2026-12-19
 
 - `!daily` XP is configurable under a `daily` section. Omitted keys keep the new defaults, so an existing `config.json` does not need an edit. Existing `last_daily`, `daily_streak`, and `last_daily_date` player fields are unchanged.
@@ -34,7 +40,7 @@ Fixes on top of the 2026-11-05 source snapshot. Nothing here was deployed, and n
 
 `!bang` rolled the level's jam chance and ignored the jam value Gun Brush writes. `!duckstats` and `!profile` showed that stored value, so a hunter could read 0% and still jam.
 
-The level table is the base chance. Brushes, jam resistance, and sabotage are a permanent `jam_modifier` (percentage points, negative when the gun is cleaner). The number shown in stats is the number the shot rolls. 0 does not roll, so it cannot jam.
+The level table is the base chance. Brushes and jam resistance are a permanent `jam_modifier` (percentage points, negative when the gun is cleaner). The 2026-12-24 entry makes jam sabotage temporary again. The number shown in stats is the number the shot rolls. 0 does not roll, so it cannot jam.
 
 Existing saves are migrated once:
 

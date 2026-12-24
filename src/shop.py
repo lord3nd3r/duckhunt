@@ -9,6 +9,11 @@ import os
 import time
 from typing import Any, Dict, List, Optional, Set, Tuple
 
+from .effects import (
+    DEFAULT_MIN_ACCURACY,
+    effective_base_accuracy,
+    reconcile_temporary_effects,
+)
 from .levels import coerce_jam_modifier
 
 
@@ -303,7 +308,7 @@ class ShopManager:
                     return f"Already at maximum magazines ({max_magazines}) for current level!"
 
         elif item_type == "accuracy":
-            current_accuracy = affected_player.get("accuracy", 75)
+            current_accuracy = effective_base_accuracy(affected_player)
             if current_accuracy >= 100:
                 return "Accuracy is already at 100%!"
 
@@ -321,13 +326,18 @@ class ShopManager:
                 return "Critical hit chance is already at maximum (25%)!"
 
         elif item_type == "sabotage_jam":
+            if isinstance(affected_player, dict):
+                reconcile_temporary_effects(affected_player)
             if self._effective_jam(affected_player) >= 50:
                 return "Target's jam chance is already at maximum (50%)!"
 
         elif item_type == "sabotage_accuracy":
-            current_acc = affected_player.get("accuracy", 75)
-            if current_acc <= 10:
-                return "Target's accuracy is already at minimum (10%)!"
+            if isinstance(affected_player, dict):
+                reconcile_temporary_effects(affected_player)
+            current_acc = effective_base_accuracy(affected_player)
+            min_accuracy = self._min_accuracy()
+            if current_acc <= min_accuracy:
+                return f"Target's accuracy is already at minimum ({min_accuracy}%)!"
 
         elif item_type == "buy_gun_back":
             if not affected_player.get("gun_confiscated", False):
@@ -342,6 +352,19 @@ class ShopManager:
                 return "Not wet — no need to change clothes!"
 
         return None  # Item is usable
+
+    def _min_accuracy(self) -> int:
+        """Floor used by sabotage_accuracy checks. Config override is honored."""
+        config = self._config if isinstance(self._config, dict) else {}
+        gameplay = config.get("gameplay", {}) if isinstance(config, dict) else {}
+        raw = DEFAULT_MIN_ACCURACY
+        if isinstance(gameplay, dict) and "min_accuracy" in gameplay:
+            raw = gameplay.get("min_accuracy", DEFAULT_MIN_ACCURACY)
+        try:
+            value = int(raw)
+        except (TypeError, ValueError):
+            value = DEFAULT_MIN_ACCURACY
+        return max(1, min(100, value))
 
     def _effective_jam(self, player: Dict[str, Any]) -> float:
         """Jam chance the shot roll actually uses, when a level table is available."""
@@ -649,29 +672,31 @@ class ShopManager:
             }
 
         elif item_type == "sabotage_jam":
-            # Increase target's gun jamming chance. The stored change is permanent
-            # (expiry never rolled it back); the temporary_effects entry records it.
-            before, after = self._adjust_jam_modifier(player, int(amount or 0))
-            if after > 50:
-                # Honour the historical 50% cap by undoing the overflow on the modifier.
-                overflow = after - 50
-                player["jam_modifier"] = max(
-                    -100, min(100, int(player.get("jam_modifier", 0)) - int(round(overflow)))
-                )
-                after = self._effective_jam(player)
-                player["jam_chance"] = int(round(after))
-
-            # Add temporary effect tracking
-            if "temporary_effects" not in player:
+            # Temporary jam: stored jam_modifier stays put. The shot roll and
+            # stats add this effect while it is active, then drop it on expiry.
+            reconcile_temporary_effects(player)
+            before = self._effective_jam(player)
+            jam_delta = int(amount or 0)
+            if "temporary_effects" not in player or not isinstance(
+                player.get("temporary_effects"), list
+            ):
                 player["temporary_effects"] = []
 
             effect = {
                 "type": "jam_increase",
-                "amount": amount,
+                "amount": jam_delta,
+                "applied": jam_delta,
+                "dynamic": True,
                 "expires_at": time.time()
                 + item.get("duration", 5) * 60,  # duration in minutes
             }
             player["temporary_effects"].append(effect)
+            after = self._effective_jam(player)
+            if after > 50:
+                overflow = after - 50
+                jam_delta = int(round(jam_delta - overflow))
+                effect["applied"] = jam_delta
+                after = self._effective_jam(player)
 
             return {
                 "type": "sabotage_jam",
@@ -681,20 +706,24 @@ class ShopManager:
             }
 
         elif item_type == "sabotage_accuracy":
-            # Reduce target's accuracy temporarily
-            current_acc = player.get("accuracy", 75)
-            new_acc = max(
-                current_acc + amount, 10
-            )  # Min 10% accuracy (amount is negative)
-            player["accuracy"] = new_acc
+            # Temporary accuracy: stored accuracy stays put. Hit rolls and
+            # stats add this effect while it is active, then drop it on expiry.
+            reconcile_temporary_effects(player)
+            current_acc = effective_base_accuracy(player)
+            min_accuracy = self._min_accuracy()
+            new_acc = max(current_acc + amount, min_accuracy)  # amount is negative
+            applied = new_acc - current_acc
 
-            # Add temporary effect tracking
-            if "temporary_effects" not in player:
+            if "temporary_effects" not in player or not isinstance(
+                player.get("temporary_effects"), list
+            ):
                 player["temporary_effects"] = []
 
             effect = {
                 "type": "accuracy_reduction",
                 "amount": amount,
+                "applied": applied,
+                "dynamic": True,
                 "expires_at": time.time() + item.get("duration", 3) * 60,
             }
             player["temporary_effects"].append(effect)

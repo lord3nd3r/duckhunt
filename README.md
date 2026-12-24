@@ -70,6 +70,8 @@ Then edit `config.json`:
   - `daily.streak_bonus_cap` (default 250) - maximum streak bonus. `0` or `null` leaves it uncapped
   - `daily.weekly_milestone_bonus` (default 25) - extra XP on days 7, 14, 21, ...
   - `daily.monthly_milestone_bonus` (default 100) - extra XP on days 30, 60, 90, ...
+- `gameplay.accuracy_gain_on_hit` (default 1) / `gameplay.accuracy_loss_on_miss` (default 1) - stored accuracy change after a hit or a miss. The miss penalty used to default to 2.
+- `gameplay.min_accuracy` (default 30) - floor for stored accuracy after misses, and for hit chance after the level modifier. The old defaults were miss penalty 2 and floor 10, which could trap a high-level hunter at 10% hit chance. An existing `config.json` that already sets `accuracy_loss_on_miss` or `min_accuracy` keeps those values; edit them if you want the new defaults.
 
 Duck waits are `duck_spawning.spawn_min` and `duck_spawning.spawn_max`, in seconds. `config.json.example` uses 1200–3600 (20–60 minutes). If those keys are omitted, the code uses 300–900 seconds (5–15 minutes). When `duck_spawning.flock_chance` is omitted, about 8% of spawns (`0.08`) are flocks. Set that key only to override the 8%.
 
@@ -161,7 +163,7 @@ Legacy inventory stats still apply if a save has them. `critical_chance` (at mos
 1. Wait for a duck. With `config.json.example` that is every 20–60 minutes (1200–3600 seconds).
 2. In the channel, type `!bang` to shoot it or `!bef` to befriend it.
 3. Earn XP for successful hits or befriending.
-4. Leveling makes the hunt harder. The accuracy bonus falls (from +25 to −30), the number of magazines you carry shrinks (from 3 to 1; each magazine is still 6 bullets), and base jam rises from 0% to 8%. The channel's highest level also slows spawns: the wait is divided by that level's `duck_spawn_speed_modifier` (1.0 at the start, 0.4 at level 8). Bread still adds its 2× progress on top of that longer wait.
+4. Leveling makes the hunt harder. The accuracy bonus falls (from +25 to −30), the number of magazines you carry shrinks (from 3 to 1; each magazine is still 6 bullets), and base jam rises from 0% to 8%. Hit chance after that modifier cannot fall below `gameplay.min_accuracy` (30 by default). The channel's highest level also slows spawns: the wait is divided by that level's `duck_spawn_speed_modifier` (1.0 at the start, 0.4 at level 8). Bread still adds its 2× progress on top of that longer wait.
 5. Buy items from `!shop`. A Gun Brush subtracts 10 jam points from `jam_modifier`. It does not change the level table.
 
 ### Stats Tracked
@@ -190,6 +192,7 @@ duckhunt/
     ├── db.py            # Database persistence
     ├── shop.py          # Shop/inventory system
     ├── levels.py        # Leveling system
+    ├── effects.py       # Temporary effects, sabotage expiry, save migration
     ├── sasl.py          # SASL authentication
     ├── error_handling.py # Error recovery
     ├── logging_utils.py # Logging setup
@@ -208,6 +211,7 @@ python3 -m py_compile src/*.py duckhunt.py
 
 ### Recent Fixes & Enhancements
 
+- **Temporary sabotage expiry and accuracy floor** - Accuracy and jam sabotage apply only while the effect is active. Default miss penalty is 1 and the accuracy floor is 30. An existing `config.json` that already sets those keys keeps its values.
 - **Per-Channel Game Toggle (`!dh on` / `!dh off` / `!dh status`)** - Bot admins can enable or disable DuckHunt on a per-channel basis. Duck spawning pauses and gameplay commands are blocked in disabled channels while admin commands remain active.
 - **Persistent Channel Membership** - Channels joined via `!join` or parted via `!part` persist in the database, ensuring the bot automatically rejoins all active channels across IRC lag/ping timeouts and full bot restarts.
 - **Item Name Support & Display Fixes** - Commands (`!use`, `!give`, `!shop buy`) now support full item names (e.g. `!use scope`, `!give bread Alice`), and all output across inventory, profile, and duck drops strictly uses real item names instead of generic item numbers.
