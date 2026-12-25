@@ -206,6 +206,7 @@ class DuckHuntBot:
             ),
             "topduck": (False, lambda n, c, p, a, u: self.handle_topduck(n, c)),
             "globaltop": (False, lambda n, c, p, a, u: self.handle_globaltop(n, c)),
+            "dailytop": (False, lambda n, c, p, a, u: self.handle_dailytop(n, c)),
             "use": (False, lambda n, c, p, a, u: self.handle_use(n, c, p, a)),
             "give": (False, lambda n, c, p, a, u: self.handle_give(n, c, p, a)),
             "duckhelp": (False, lambda n, c, p, a, u: self.handle_duckhelp(n, c, p)),
@@ -1208,8 +1209,8 @@ class DuckHuntBot:
                     safe_args.append(safe_arg)
 
             # Rate-limited command set. Multi-line info commands are included so
-            # !profile / !achievements / !topduck / !globaltop / !duckhelp cannot
-            # bypass the limiter that already covers !bang and !shop.
+            # !profile / !achievements / !topduck / !globaltop / !dailytop / !duckhelp
+            # cannot bypass the limiter that already covers !bang and !shop.
             limited_cmds = {
                 "bang",
                 "bef",
@@ -1221,6 +1222,7 @@ class DuckHuntBot:
                 "achievements",
                 "topduck",
                 "globaltop",
+                "dailytop",
                 "duckstats",
                 "duckhelp",
                 "inv",
@@ -1769,6 +1771,162 @@ class DuckHuntBot:
                 channel, f"{nick} > Error retrieving global leaderboard data."
             )
 
+    @staticmethod
+    def _safe_nonneg_int(value, default=0):
+        try:
+            return max(0, int(float(value)))
+        except (TypeError, ValueError):
+            try:
+                return max(0, int(default))
+            except (TypeError, ValueError):
+                return 0
+
+    def _player_best_daily_streak(self, player):
+        """All-time daily streak, falling back to the live streak on old records."""
+        if not isinstance(player, dict):
+            return 0
+        daily_streak = self._safe_nonneg_int(player.get("daily_streak", 0), 0)
+        if "best_daily_streak" not in player:
+            return daily_streak
+        best = self._safe_nonneg_int(player.get("best_daily_streak", 0), 0)
+        return max(best, daily_streak)
+
+    def _daily_streak_is_active(self, player, today=None):
+        """True when the live streak can still be continued today."""
+        if not isinstance(player, dict):
+            return False
+        last_date = str(player.get("last_daily_date", "") or "")
+        if not last_date:
+            return False
+        import datetime as _dt
+
+        if today is None:
+            today = _dt.date.today()
+        yesterday = today - _dt.timedelta(days=1)
+        return last_date in (today.isoformat(), yesterday.isoformat())
+
+    def _is_daily_leaderboard_channel(self, channel_key):
+        """Real IRC channels only; skip PM and other internal buckets."""
+        if not isinstance(channel_key, str) or not channel_key:
+            return False
+        return channel_key.startswith("#") or channel_key.startswith("&")
+
+    def _display_daily_channel(self, channel_key):
+        if not isinstance(channel_key, str) or not channel_key:
+            return "unknown"
+        try:
+            bucket = (getattr(self.db, "channels", {}) or {}).get(channel_key)
+            if isinstance(bucket, dict):
+                display = bucket.get("display_name")
+                if isinstance(display, str) and display.strip():
+                    return display.strip()
+        except Exception:
+            pass
+        return channel_key
+
+    def _iter_daily_leaderboard_rows(self):
+        """Yield eligible (best, active_streak, last_date, nick, channel) rows."""
+        db = getattr(self, "db", None)
+        if db is None or not hasattr(db, "iter_all_players"):
+            return
+        for channel_key, player_nick, player_data in db.iter_all_players():
+            if not self._is_daily_leaderboard_channel(channel_key):
+                continue
+            if not isinstance(player_data, dict):
+                continue
+            nick = str(player_data.get("nick") or player_nick or "").strip()
+            if not nick:
+                continue
+            ignored = bool(player_data.get("ignored", False))
+            if not ignored and hasattr(db, "is_ignored"):
+                try:
+                    ignored = bool(db.is_ignored(nick, channel_key))
+                except Exception:
+                    ignored = False
+            if ignored:
+                continue
+            best = self._player_best_daily_streak(player_data)
+            if best <= 0:
+                continue
+            live = self._safe_nonneg_int(player_data.get("daily_streak", 0), 0)
+            active_streak = live if self._daily_streak_is_active(player_data) else 0
+            last_date = str(player_data.get("last_daily_date", "") or "")
+            yield best, active_streak, last_date, nick, str(channel_key), live
+
+    def _daily_row_beats(self, challenger, holder):
+        """True when challenger should replace holder for the same player."""
+        if challenger[0] != holder[0]:
+            return challenger[0] > holder[0]
+        if challenger[1] != holder[1]:
+            return challenger[1] > holder[1]
+        challenger_date = challenger[2] or ""
+        holder_date = holder[2] or ""
+        if challenger_date != holder_date:
+            return challenger_date > holder_date
+        return challenger[4] < holder[4]
+
+    def _best_daily_row_for_player(self, rows):
+        """Keep one row per nick: highest best, then active streak, date, channel."""
+        by_nick = {}
+        for row in rows:
+            key = row[3].lower()
+            current = by_nick.get(key)
+            if current is None or self._daily_row_beats(row, current):
+                by_nick[key] = row
+        return list(by_nick.values())
+
+    def _rank_daily_leaderboard(self, rows):
+        """Sort by best streak, active streak, recent claim, then nick."""
+        ranked = sorted(rows, key=lambda row: row[3].lower())
+        ranked = sorted(ranked, key=lambda row: row[2] or "", reverse=True)
+        ranked = sorted(ranked, key=lambda row: row[1], reverse=True)
+        ranked = sorted(ranked, key=lambda row: row[0], reverse=True)
+        return ranked
+
+    def _global_best_daily_streak(self):
+        """Highest all-time daily streak currently stored across channels."""
+        highest = 0
+        try:
+            for best, _active, _date, _nick, _channel, _live in (
+                self._iter_daily_leaderboard_rows()
+            ):
+                if best > highest:
+                    highest = best
+        except Exception as e:
+            self.logger.error(f"Error scanning daily streak records: {e}")
+        return highest
+
+    async def handle_dailytop(self, nick, channel):
+        """Handle !dailytop — top 5 all-time daily streaks across all channels."""
+        try:
+            bold = self.messages.messages.get("colours", {}).get("bold", "")
+            reset = self.messages.messages.get("colours", {}).get("reset", "")
+
+            rows = self._best_daily_row_for_player(self._iter_daily_leaderboard_rows())
+            if not rows:
+                self.send_message(
+                    channel, f"{nick} > No daily streak data available yet!"
+                )
+                return
+
+            top5 = self._rank_daily_leaderboard(rows)[:5]
+
+            parts = []
+            for idx, (best, active_streak, _last, player_nick, channel_key, live) in enumerate(
+                top5, 1
+            ):
+                channel_label = self._display_daily_channel(channel_key)
+                status = "active" if active_streak > 0 and live == best else "past"
+                parts.append(f"#{idx} {player_nick} {best}d {channel_label} {status}")
+
+            line = f"{bold}Top Daily:{reset} " + " | ".join(parts)
+            self.send_message(channel, line)
+        except Exception as e:
+            self.logger.error(f"Error in handle_dailytop: {e}")
+            self.send_message(
+                channel, f"{nick} > Error retrieving daily streak leaderboard data."
+            )
+
     async def handle_duckhelp(self, nick, channel, _player):
         """Handle !duckhelp command - sends detailed help via PM"""
 
@@ -1791,6 +1949,7 @@ class DuckHuntBot:
             f"  {p}duckstats [player] - View duck hunting statistics",
             f"  {p}topduck - View leaderboard (top hunters)",
             f"  {p}globaltop - View global leaderboard (top 5 across all channels)",
+            f"  {p}dailytop - View all-time daily streak records (top 5 across all channels)",
             f"  {p}profile - Detailed stat card sent to your PM",
             f"  {p}inv - Quick view your inventory",
             f"  {p}effects - Show active temporary effects and timers",
@@ -1971,7 +2130,7 @@ class DuckHuntBot:
             "streak": streak,
         }
 
-    def format_daily_claim_message(self, nick, reward):
+    def format_daily_claim_message(self, nick, reward, new_record=False):
         """IRC line for a successful !daily claim, including milestone callouts."""
         streak = reward.get("streak", 1)
         total = reward.get("total", 0)
@@ -1984,6 +2143,8 @@ class DuckHuntBot:
             parts.append(f"7-day milestone +{weekly} XP!")
         if monthly:
             parts.append(f"30-day milestone +{monthly} XP!")
+        if new_record:
+            parts.append("New all-time daily streak record!")
         streak_msg = " (" + " ".join(parts) + ")" if streak > 0 else ""
         return (
             f"{nick} > Daily bonus claimed! +{total} XP{streak_msg} Come back tomorrow!"
@@ -2002,8 +2163,12 @@ class DuckHuntBot:
             )
             return
 
-        # Track daily streak
+        # Track daily streak. Capture the all-time best before a missed day
+        # can reset daily_streak back to 1.
         import datetime as _dt
+
+        previous_best = self._player_best_daily_streak(player)
+        previous_global_best = max(previous_best, self._global_best_daily_streak())
 
         today = _dt.date.today().isoformat()
         last_date = player.get("last_daily_date", "")
@@ -2016,11 +2181,15 @@ class DuckHuntBot:
         player["last_daily"] = now
 
         daily_streak = player.get("daily_streak", 1)
+        player["best_daily_streak"] = max(previous_best, daily_streak)
+        new_record = daily_streak > 1 and daily_streak > previous_global_best
         reward = self.compute_daily_reward(daily_streak)
         xp_bonus = reward["total"]
         player["xp"] = player.get("xp", 0) + xp_bonus
 
-        self.send_message(channel, self.format_daily_claim_message(nick, reward))
+        self.send_message(
+            channel, self.format_daily_claim_message(nick, reward, new_record=new_record)
+        )
 
         new_ach = self.game._check_achievements(player, "daily")
         for ach in new_ach:
@@ -2127,6 +2296,7 @@ class DuckHuntBot:
         streak = player.get("current_streak", 0)
         best_streak = player.get("best_streak", 0)
         daily_streak = player.get("daily_streak", 0)
+        best_daily_streak = self._player_best_daily_streak(player)
         achievements = player.get("achievements", [])
         xp_needed = level_info.get("needed_for_next", 0)
         next_name = level_info.get("next_level_name", "Max")
@@ -2149,7 +2319,7 @@ class DuckHuntBot:
             f"  Ducks   : {ducks_shot} shot, {ducks_bef} befriended",
             f"  Accuracy: {accuracy}% (hit rate {hit_rate}%)",
             f"  Streak  : {streak} current | {best_streak} best",
-            f"  Daily   : {daily_streak}-day streak",
+            f"  Daily   : {daily_streak}-day streak (best: {best_daily_streak}d)",
             f"  Gun     : {gun_status} | {current_ammo}/{bullets_per} | {magazines} mags | {jam_chance}% jam",
             f"  Spending: {total_spent} XP spent in shop",
             f"  Badges  : {len(achievements)} achievement(s) earned",

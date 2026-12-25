@@ -72,6 +72,7 @@ class DuckDB:
         else:
             self.channels = {}
         self._reconcile_loaded_effects()
+        self._migrate_loaded_daily_streaks()
 
     def _reconcile_loaded_effects(self) -> None:
         """Restore legacy sabotages and drop expired effects on every loaded record."""
@@ -95,6 +96,36 @@ class DuckDB:
                         reconcile_temporary_effects(player, max_accuracy=max_accuracy)
         except Exception as e:
             self.logger.error(f"Error reconciling temporary effects on load: {e}")
+
+    def _migrate_loaded_daily_streaks(self) -> None:
+        """Seed ``best_daily_streak`` from any existing live ``daily_streak``.
+
+        Older saves only stored the current streak. Copying it into the all-time
+        best on load keeps a long run (for example 25 days) even if the player
+        later misses a day and ``daily_streak`` resets to 1.
+        """
+        try:
+            for _channel, channel_data in (self.channels or {}).items():
+                if not isinstance(channel_data, dict):
+                    continue
+                players = channel_data.get("players", {})
+                if not isinstance(players, dict):
+                    continue
+                for player in players.values():
+                    if isinstance(player, dict):
+                        self._apply_best_daily_streak(player)
+        except Exception as e:
+            self.logger.error(f"Error migrating daily streak records on load: {e}")
+
+    def _apply_best_daily_streak(self, player: dict) -> int:
+        """Coerce daily streak fields and keep the all-time best at least as high."""
+        daily_streak = self._safe_int(player.get("daily_streak", 0), 0, min_val=0)
+        best_daily_streak = self._safe_int(
+            player.get("best_daily_streak", 0), 0, min_val=0
+        )
+        player["daily_streak"] = daily_streak
+        player["best_daily_streak"] = max(best_daily_streak, daily_streak)
+        return player["best_daily_streak"]
 
     @staticmethod
     def _normalize_channel(channel: str) -> str:
@@ -814,6 +845,7 @@ class DuckDB:
             # Daily bonus
             "last_daily": 0.0,
             "daily_streak": 0,
+            "best_daily_streak": 0,
             "last_daily_date": "",
             # Bang cooldown
             "last_bang_time": 0.0,
@@ -839,6 +871,20 @@ class DuckDB:
                     )
                 else:
                     sanitized[field] = player_data.get(field, default_value)
+
+        sanitized["last_daily"] = self._safe_float(
+            sanitized.get("last_daily", 0.0), 0.0, min_val=0.0
+        )
+        sanitized["daily_streak"] = self._safe_int(
+            sanitized.get("daily_streak", 0), 0, min_val=0
+        )
+        sanitized["best_daily_streak"] = self._safe_int(
+            sanitized.get("best_daily_streak", 0), 0, min_val=0
+        )
+        sanitized["last_daily_date"] = str(sanitized.get("last_daily_date", "") or "")[
+            :32
+        ]
+        self._apply_best_daily_streak(sanitized)
 
         self._preserve_extra_player_fields(player_data, sanitized)
         return sanitized
@@ -1350,6 +1396,7 @@ class DuckDB:
                 # Daily bonus
                 "last_daily": 0.0,
                 "daily_streak": 0,
+                "best_daily_streak": 0,
                 "last_daily_date": "",
                 # Bang cooldown
                 "last_bang_time": 0.0,
@@ -1388,6 +1435,16 @@ class DuckDB:
                 "hp_remaining": 0,
                 "victim": "",
                 "xp_lost": 0,
+                "current_streak": 0,
+                "best_streak": 0,
+                "achievements": [],
+                "last_daily": 0.0,
+                "daily_streak": 0,
+                "best_daily_streak": 0,
+                "last_daily_date": "",
+                "last_bang_time": 0.0,
+                "total_xp_spent": 0,
+                "gun_confiscated_count": 0,
             }
 
     def get_leaderboard(self, channel: str, category="xp", limit=3):

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-25
+
+- Each player record now stores `best_daily_streak`, the all-time longest `!daily` run. Loading or sanitizing an older save copies the live `daily_streak` into that field when it is higher, so an existing 25-day streak stays the personal best after a missed day resets the live streak to 1.
+- `!daily` updates `best_daily_streak` and, when the new streak is longer than 1 and beats every other stored daily streak, the claim message calls out a new all-time daily streak record.
+- `!dailytop` shows the top 5 all-time daily streaks across every channel. Each hunter appears once, at the channel where they set their best. Ignored players and the `__pm__` bucket are left out. Ties go to the higher still-active streak, then the more recent claim, then nick.
+- `!profile` shows the live daily streak and the all-time best. `!duckhelp` lists `{p}dailytop`.
+
 ## 2026-12-24
 
 - Temporary accuracy sabotage (`sabotage_accuracy` / `accuracy_reduction`) and jam sabotage (`sabotage_jam` / `jam_increase`) no longer rewrite stored `accuracy` or `jam_modifier`. The penalty applies while the effect is active and disappears when it expires, including after a restart. `!duckstats`, `!profile`, and `!effects` show the live values. Other temporary effects (bread, clover, insurance, wet clothes, hunting dog, scope, trap, body armor) already applied only while active; expiry still just drops those markers.

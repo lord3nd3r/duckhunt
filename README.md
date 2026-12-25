@@ -97,6 +97,7 @@ Player stats are saved to `duckhunt.json`:
 
 - **Per-channel stats** - Players have separate stats per channel (stored under `channels`).
 - **Global top 5** - `!globaltop` aggregates XP across all channels.
+- **Daily streak records** - `best_daily_streak` keeps each hunter's all-time best `!daily` run. `!dailytop` ranks the top 5 across every channel.
 - **Writes** - A save is built in memory, written to a temp file, and moved into place. The previous file becomes `.bak`, and the older backup becomes `.bak.1`. An unreadable database is not overwritten. Shutdown waits for the latest queued save. A crash before the background write finishes can lose that snapshot. Several saves during a slow write collapse to the newest one.
 
 ## Commands
@@ -117,6 +118,7 @@ Hunting and shop commands work in a channel. In a private message they are refus
 - `!profile` - Get a detailed hunter stat card sent to your PM
 - `!topduck` - View channel leaderboard
 - `!globaltop` - View global leaderboard (top 5 across all channels)
+- `!dailytop` - View all-time daily streak records (top 5 across all channels)
 - `!achievements` - Check your earned badges (sent via PM)
 - `!effects` - View active temporary buffs and their timers
 - `!inv` - Quick inline view of your inventory
@@ -170,7 +172,7 @@ Legacy inventory stats still apply if a save has them. `critical_chance` (at mos
 
 - XP, Level, Current & Best Hit Streaks
 - Ducks shot & befriended
-- Accuracy, Hit Rate, Daily Bonus Streak
+- Accuracy, Hit Rate, Daily Bonus Streak and all-time best daily streak
 - Current Inventory, Active Effects
 - Achievements Earned
 - Total XP spent in the shop

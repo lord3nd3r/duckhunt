@@ -216,7 +216,7 @@ class TestCommandTable(unittest.TestCase):
         table = DuckHuntBot._build_command_table(bot)
         expected = {
             "bang", "bef", "befriend", "reload", "shop", "duckstats", "topduck",
-            "globaltop", "use", "give", "duckhelp", "daily", "effects",
+            "globaltop", "dailytop", "use", "give", "duckhelp", "daily", "effects",
             "achievements", "inv", "profile", "rearm", "disarm", "ignore",
             "unignore", "ducklaunch", "join", "part", "dh",
         }
